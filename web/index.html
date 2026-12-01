@@ -558,6 +558,14 @@
     overflow-y: auto; -webkit-overflow-scrolling: touch;   /* scroll if the tiles + hero exceed the screen */
   }
   #home.hidden { display: none; }
+  /* iOS standalone (added to the Home Screen) runs full-screen behind a
+     translucent status bar, and env(safe-area-inset-top) under-reports there, so
+     the header can tuck under the notch / Dynamic Island. Floor the top and
+     bottom padding in that mode so the UI clears the status bar and the home bar. */
+  @media (display-mode: standalone) and (orientation: portrait) {
+    #phone { padding-top: max(env(safe-area-inset-top), 59px); padding-bottom: max(calc(env(safe-area-inset-bottom) + 12px), 28px); }
+    #home  { padding-top: max(env(safe-area-inset-top), 59px); padding-bottom: max(env(safe-area-inset-bottom), 28px); }
+  }
   /* Play -> game transition: the home layer fades + zooms out while the game
      fades + scales in beneath it. (Reduced-motion makes both instant.) */
   body:not(.playing) #phone { visibility: hidden; }
