@@ -560,11 +560,18 @@
   #home.hidden { display: none; }
   /* iOS standalone (added to the Home Screen) runs full-screen behind a
      translucent status bar, and env(safe-area-inset-top) under-reports there, so
-     the header can tuck under the notch / Dynamic Island. Floor the top and
-     bottom padding in that mode so the UI clears the status bar and the home bar. */
+     the header tucks under the notch / Dynamic Island and the status bar's
+     vibrancy blurs it. Floor the top and bottom padding so the UI clears the
+     status bar and the home bar. iOS does not always match the display-mode
+     media query, so JS also adds html.pwa via navigator.standalone as a backup;
+     both paths are gated to portrait so landscape keeps its small inset. */
   @media (display-mode: standalone) and (orientation: portrait) {
-    #phone { padding-top: max(env(safe-area-inset-top), 59px); padding-bottom: max(calc(env(safe-area-inset-bottom) + 12px), 28px); }
-    #home  { padding-top: max(env(safe-area-inset-top), 59px); padding-bottom: max(env(safe-area-inset-bottom), 28px); }
+    #phone { padding-top: max(env(safe-area-inset-top), 62px); padding-bottom: max(calc(env(safe-area-inset-bottom) + 12px), 28px); }
+    #home  { padding-top: max(env(safe-area-inset-top), 62px); padding-bottom: max(env(safe-area-inset-bottom), 28px); }
+  }
+  @media (orientation: portrait) {
+    html.pwa #phone { padding-top: max(env(safe-area-inset-top), 62px); padding-bottom: max(calc(env(safe-area-inset-bottom) + 12px), 28px); }
+    html.pwa #home  { padding-top: max(env(safe-area-inset-top), 62px); padding-bottom: max(env(safe-area-inset-bottom), 28px); }
   }
   /* Play -> game transition: the home layer fades + zooms out while the game
      fades + scales in beneath it. (Reduced-motion makes both instant.) */
@@ -3460,6 +3467,14 @@
     updateThemeIcon();
   }
   try { applyTheme(localStorage.getItem(TKEY)); } catch (e) { updateThemeIcon(); }
+  // iOS Home-Screen app detection. navigator.standalone is the reliable legacy
+  // flag; the display-mode media query is the standards path. Either one marks
+  // html.pwa so the safe-area top/bottom floors (above) clear the status bar.
+  try {
+    const standalone = (typeof navigator !== 'undefined' && navigator.standalone === true)
+      || (matchMedia && matchMedia('(display-mode: standalone)').matches);
+    document.documentElement.classList.toggle('pwa', !!standalone);
+  } catch (e) {}
   el('themeBtn').addEventListener('click', () => {
     const next = currentTheme() === 'dark' ? 'light' : 'dark';
     try { localStorage.setItem(TKEY, next); } catch (e) {}
