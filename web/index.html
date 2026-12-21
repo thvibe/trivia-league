@@ -652,6 +652,45 @@
   .topic-card:last-child:nth-child(odd) .topic-bar { width: 90px; margin-top: 0; margin-left: auto; }
   .home-caption { font-size: 12px; color: var(--text); opacity: .62; letter-spacing: .05em; }
   @keyframes logoBob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+  /* ---- iPad / tablet: fill the screen and enlarge the controls. Scoped to a
+     coarse pointer at tablet size (min 768x700), so phones and desktop stay
+     exactly as they are. ---- */
+  @media (min-width: 768px) and (min-height: 700px) and (pointer: coarse) {
+    #phone { max-width: min(92vw, 860px); gap: 16px; }
+    .title { font-size: 26px; }
+    .title .mark { width: 34px; height: 34px; }
+    .icon-btn { width: 46px; height: 46px; font-size: 22px; }
+    .scores { gap: 12px; }
+    .stat { padding: 14px 8px; border-radius: 18px; }
+    #quiz { padding: 32px 28px; }
+    #quiz .quiz-q { font-size: clamp(34px, 5.2vw, 52px); max-width: 24ch; }
+    #quiz.has-fig .quiz-q { font-size: clamp(22px, 3.2vw, 30px); max-width: 28ch; }
+    .options { gap: 16px; }
+    .opt { border-radius: 20px; min-height: 96px; }
+    .opt.opt-trivia { padding: 14px 10px; }
+    .opt-answer { font-size: 21px; }
+    .opt .num { font-size: 34px; }
+    .speak-btn { width: 50px; height: 50px; top: 16px; right: 16px; }
+    .speak-btn .msym { font-size: 27px; }
+    .lenbtn { padding: 22px 8px; }
+    .lenbtn .n { font-size: 32px; }
+    .lenbtn .u { font-size: 12px; }
+    .next { padding: 16px; font-size: 20px; }
+    .speak-inline { font-size: 16px; padding: 13px 16px; }
+    .testpick-row { padding: 16px 18px; }
+    .home-logo { width: clamp(200px, 28vw, 262px); }
+    .home-title { font-size: clamp(60px, 8.5vw, 82px); }
+    .home-tag { font-size: 18px; max-width: 440px; }
+    .group-tabs { width: min(560px, 92vw); }
+    .group-tab { font-size: 16px; padding: 12px 10px; }
+    .home-topics { width: min(640px, 92vw); grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .topic-card { padding: 18px 16px 16px; border-radius: 22px; }
+    .topic-card .topic-ic { font-size: 34px; }
+    .topic-card .topic-name { font-size: 17px; }
+    .topic-card .topic-lvl { font-size: 12px; }
+    .topic-card:last-child:nth-child(odd) { grid-column: auto; flex-direction: column; align-items: flex-start; gap: 4px; }
+    .topic-card:last-child:nth-child(odd) .topic-bar { width: 100%; margin: 3px 0 0; }
+  }
   @media (max-height: 720px) { .home-teaser { display: none; } }
   @media (max-height: 640px) { .home-rules { display: none; } .home-hero { gap: 10px; } }
   @media (orientation: landscape) and (max-height: 600px) {
@@ -763,6 +802,7 @@
 <div id="rankup" class="hidden" role="dialog" aria-label="Rank up"><div class="rankup-sheet" id="rankupSheet"></div></div>
 <div id="lenpick" class="hidden" role="dialog" aria-label="Choose how many questions"><div class="lenpick-sheet" id="lenpickSheet"></div></div>
 <div id="testpick" class="hidden" role="dialog" aria-label="Choose a test"><div class="testpick-sheet" id="testpickSheet"></div></div>
+<label id="hapticLabel" aria-hidden="true" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none"><input id="hapticSwitch" type="checkbox" switch tabindex="-1"></label>
 <div id="explain" class="hidden" role="dialog" aria-label="Answer explanation"><div class="lenpick-sheet" id="explainSheet"></div></div>
 
 <div id="home">
@@ -2921,6 +2961,31 @@
     u.onend = u.onerror = () => { if (onend) onend(); };
     try { synth.speak(u); } catch (e) { if (onend) onend(); }
   }
+  // ---- Reward feedback: a soft two-tone bell (Web Audio) + a haptic tap on a
+  // correct answer. Both are created/resumed from the answer tap (a user gesture),
+  // which is what iOS requires to unlock audio and haptics. ----
+  let audioCtx = null;
+  function ding() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const t0 = audioCtx.currentTime;
+      [[988, 0.30], [1319, 0.18]].forEach(([freq, peak]) => {
+        const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = 'sine'; o.frequency.value = freq;
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(peak, t0 + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.5);
+        o.connect(g).connect(audioCtx.destination);
+        o.start(t0); o.stop(t0 + 0.55);
+      });
+    } catch (e) {}
+  }
+  function haptic() {
+    try { if (navigator.vibrate) navigator.vibrate(28); } catch (e) {}        // Android / supported browsers
+    try { const l = el('hapticLabel'); if (l) l.click(); } catch (e) {}        // iOS 17.4+ switch-control haptic
+  }
   function newTriviaRound(card) {
     stopFaceAnim();
     card.classList.remove('photo');
@@ -3292,6 +3357,7 @@
     if (isRight) {
       // The payoff: confetti from the winning button, +points off the score, a green bump.
       celebrate(optEls[correctIdx]);
+      haptic(); ding();                                 // buzz + bell to match the confetti
       pointsFloat(xpGain);
       const sc = el('s-score'), st = el('s-streak');
       sc.classList.add('win'); st.classList.add('win');
