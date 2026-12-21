@@ -260,6 +260,25 @@
   #quiz .quiz-fig svg { width: 100%; height: auto; max-height: 188px; display: block; }
   body.trivia #quiz.has-fig { gap: 12px; }
   #quiz.has-fig .quiz-q { font-size: clamp(17px, 4.6vw, 25px); max-width: 26ch; }
+  /* Read-aloud (text-to-speech) controls. The speaker sits on the question card;
+     the inline button lives in the explanation sheet. Hidden when the browser has
+     no speech support (body.no-speech). */
+  .speak-btn { position: absolute; top: 12px; right: 12px; z-index: 4; display: none;
+    width: 40px; height: 40px; border-radius: 50%; border: 0; cursor: pointer; place-items: center;
+    background: rgba(255,255,255,.18); color: #fff;
+    -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); transition: background .15s, transform .1s; }
+  body.trivia .speak-btn { display: grid; }
+  body.no-speech .speak-btn { display: none !important; }
+  .speak-btn:active { transform: scale(.9); }
+  .speak-btn.speaking { background: rgba(255,255,255,.42); }
+  .speak-btn .msym { font-size: 22px; }
+  .speak-inline { appearance: none; border: 0; cursor: pointer; width: 100%;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    background: var(--fill); color: var(--text); border-radius: 14px; padding: 11px 14px;
+    font-family: var(--round); font-weight: 700; font-size: 14px; transition: background .15s, transform .1s; }
+  .speak-inline:active { transform: scale(.97); }
+  .speak-inline.speaking { background: var(--fill-press); }
+  .speak-inline .msym { font-size: 19px; }
   /* Trivia answer buttons show a wrapped text answer instead of a big number. */
   .opt-answer { font-family: var(--round); font-weight: 700; font-size: 16px; line-height: 1.12; padding: 0 8px; text-align: center; }
   .opt.opt-trivia { padding: 8px 4px; }
@@ -690,6 +709,7 @@
       <canvas id="face"></canvas>
       <img id="photo" alt="">
       <div id="quiz"></div>
+      <button id="speakBtn" class="speak-btn" type="button" aria-label="Read the question out loud" title="Read out loud"><span class="msym">volume_up</span></button>
       <div class="credit" id="credit"></div>
       <div id="crowd" aria-live="polite"></div>
     </div>
@@ -2880,10 +2900,32 @@
     el('prompt').innerHTML = '<div class="ask">How old am I?</div>';
     el('report').style.display = state.photo ? '' : 'none';   // only real photos are reportable
   }
+  // ---- Read aloud (Web Speech API: on-device voices, offline, no deps) ----
+  const synth = (typeof window !== 'undefined' && window.speechSynthesis) ? window.speechSynthesis : null;
+  if (!synth) document.body.classList.add('no-speech');
+  let speakActive = false;
+  function setSpeakUI(on) {
+    speakActive = on;
+    const b = el('speakBtn'); if (!b) return;
+    b.classList.toggle('speaking', on);
+    const ic = b.querySelector('.msym'); if (ic) ic.textContent = on ? 'stop' : 'volume_up';
+  }
+  function stopSpeak() { if (synth) { try { synth.cancel(); } catch (e) {} } setSpeakUI(false); }
+  function speakParts(parts, onend) {
+    if (!synth) { if (onend) onend(); return; }
+    try { synth.cancel(); } catch (e) {}
+    const text = parts.filter(Boolean).join('. ').replace(/\s+/g, ' ').trim();
+    if (!text) { if (onend) onend(); return; }
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 0.92; u.pitch = 1; u.lang = 'en-US';
+    u.onend = u.onerror = () => { if (onend) onend(); };
+    try { synth.speak(u); } catch (e) { if (onend) onend(); }
+  }
   function newTriviaRound(card) {
     stopFaceAnim();
     card.classList.remove('photo');
     document.body.classList.add('trivia');   // hides face/photo, shows #quiz
+    stopSpeak();                             // cancel any read-aloud from the previous question
     state.photo = null; state.age = 0;
     const q = nextTrivia();
     state.question = q;
@@ -3142,14 +3184,25 @@
   function addMissed(q) { if (q && !missed.some(m => m.q === q.q)) missed.push(q); }
   function shuffleArr(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
   function showExplain(q) {
+    stopSpeak();
     el('explainSheet').innerHTML =
       '<div style="font-family:var(--round);font-weight:800;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-2)">Answer</div>'
       + '<div class="explain-ans">' + escapeHtml(correctOf(q)) + '</div>'
       + '<div class="explain-q">' + escapeHtml(q.q) + '</div>'
       + (q.explain ? '<div class="explain-why">' + escapeHtml(q.explain) + '</div>' : '<div class="explain-why" style="color:var(--text-2)">Added to your review list.</div>')
+      + (synth ? '<button class="speak-inline" id="explainSpeak" type="button"><span class="msym">volume_up</span>Read aloud</button>' : '')
       + '<button class="next" id="explainGo" style="width:100%">Got it &rarr;</button>';
     el('explain').classList.remove('hidden');
-    el('explainGo').addEventListener('click', () => { el('explain').classList.add('hidden'); advance(); }, { once: true });
+    if (synth && el('explainSpeak')) {
+      let on = false;
+      el('explainSpeak').addEventListener('click', () => {
+        const b = el('explainSpeak'), ic = b.querySelector('.msym');
+        if (on) { try { synth.cancel(); } catch (e) {} on = false; b.classList.remove('speaking'); if (ic) ic.textContent = 'volume_up'; return; }
+        on = true; b.classList.add('speaking'); if (ic) ic.textContent = 'stop';
+        speakParts([q.q, 'The answer is ' + correctOf(q) + '.', q.explain || ''], () => { on = false; b.classList.remove('speaking'); if (ic) ic.textContent = 'volume_up'; });
+      });
+    }
+    el('explainGo').addEventListener('click', () => { stopSpeak(); el('explain').classList.add('hidden'); advance(); }, { once: true });
   }
   function startRetry(list) {
     triviaQueue = shuffleArr(list.slice());
@@ -3164,6 +3217,7 @@
     newRound();
   }
   function goHome() {
+    stopSpeak();
     recordSession();
     triviaQueue = null; inRetry = false;
     document.body.classList.remove('playing', 'revealed', 'trivia');
@@ -3178,6 +3232,7 @@
 
   function answer(i) {
     if (state.answered) return;
+    stopSpeak();
     state.answered = true; state.rounds++;
     const correctIdx = state.opts.correctIndex;
     const isRight = i === correctIdx;
@@ -3262,6 +3317,14 @@
     showExplain(state.question);                      // reveal the answer + a kid-friendly why
   }
   el('skip').addEventListener('click', onSkip);
+  if (el('speakBtn')) el('speakBtn').addEventListener('click', () => {
+    if (!synth) return;
+    if (speakActive) { stopSpeak(); return; }        // tap again to stop
+    const q = state.question; if (!q) return;
+    const choices = (state.opts && state.opts.values) ? state.opts.values : [];
+    setSpeakUI(true);
+    speakParts([q.q, choices.length ? 'Your choices are' : '', ...choices], () => setSpeakUI(false));
+  });
   renderRankStrip();                                        // show the rank strip from the saved profile
   function sendReport(p, k) {
     if (!REPORT_ENDPOINT) return;             // no endpoint configured -> local only
