@@ -3346,6 +3346,11 @@
     el('prompt').innerHTML = '<div><div class="verdict ' + (isRight ? 'is-right' : 'is-wrong') + '">'
       + (isRight ? 'Correct' : 'Incorrect')
       + '</div><div class="sub">' + sub + '</div></div>';
+    // Read the result aloud: the chosen answer, and the correct answer after a miss.
+    if (game === 'trivia' && synth) {
+      const picked = state.opts.values[i], right = state.opts.values[correctIdx];
+      speakParts(isRight ? ['Correct', picked] : ['You picked ' + picked, 'The correct answer is ' + right]);
+    }
     el('next').classList.remove('is-hidden');
     renderScores(isRight);
     renderRankStrip();
